@@ -9,7 +9,7 @@
     { "from": "LICENSE", "to": "LICENSE-Local-Doc-Analyzer.txt" },
     { "from": "scripts/Setup-Local-AI.ps1", "to": "Setup-Local-AI.ps1" }
   ],
-  "asarUnpack": ["out/renderer/cmaps/**", "out/renderer/standard_fonts/**", "out/renderer/wasm/**"],
+  "asarUnpack": ["out/renderer/cmaps/**", "out/renderer/standard_fonts/**", "out/renderer/wasm/**", "out/dictionary/**"],
   "win": { "target": ["nsis"], "icon": "resources/icon.png", "signExecutable": false },
   "nsis": {
     "oneClick": false,

@@ -3,7 +3,8 @@ import type { OfflineDeskAPI } from '../shared/offline-desk';
 
 const api: OfflineDeskAPI = {
   status: () => ipcRenderer.invoke('desk:status'),
-  answer: (requestId, prompt) => ipcRenderer.invoke('desk:answer', requestId, prompt),
+  answer: (requestId, prompt, mode) => ipcRenderer.invoke('desk:answer', requestId, prompt, mode),
+  define: (term) => ipcRenderer.invoke('desk:define', term),
   abort: (requestId) => ipcRenderer.invoke('desk:abort', requestId),
 };
 

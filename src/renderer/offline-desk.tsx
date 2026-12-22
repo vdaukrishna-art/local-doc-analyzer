@@ -4,14 +4,15 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MAX_PDF_SIZE_BYTES } from '../shared/constants';
 import { PDF_FORMAT } from '../shared/document-formats';
-import type { DeskStatus, OfflineDeskAPI } from '../shared/offline-desk';
+import type { DeskStatus, DictionaryResult, OfflineDeskAPI } from '../shared/offline-desk';
 import { PdfViewer } from './components/PdfViewer';
 import { formatUnitLabel } from './lib/citation';
 import { parsePdf } from './lib/pdf-parser';
 import { useAppStore } from './lib/store';
-import { evidencePrompt, extractClaims, isOverviewQuestion, selectEvidence, selectOverviewEvidence, sourceExcerpts } from './lib/desk-evidence';
+import { definitionTerm, evidencePrompt, extractClaims, isOverviewQuestion, selectEvidence, selectOverviewEvidence,
+  sourceExcerpts, verificationPrompt, verifiedClaims } from './lib/desk-evidence';
 import {
-  getDocument, listDocuments, saveDocument, sourceId,
+  correctionKey, getDocument, listDocuments, removeDocument, saveDocument, savedCorrection, sourceId,
   type DeskClaim, type DeskDocument, type DeskEvidence, type DeskSource,
 } from './lib/desk-library';
 
@@ -23,7 +24,7 @@ const reportLimit = 1024 * 1024;
 const pdfExtension = PDF_FORMAT.ext;
 const reportExtensions = [pdfExtension, '.txt', '.md'];
 const assets = { cMapUrl: './cmaps/', cMapPacked: true, standardFontDataUrl: './standard_fonts/', wasmUrl: './wasm/' };
-const emptyEvidence = 'I couldn’t find enough evidence in this PDF or its attached reports to answer.';
+const emptyEvidence = 'I couldn’t find enough evidence to answer. Try using a term from the PDF or specifying a page.';
 const selectedKey = 'offline-pdf-desk.selected';
 useAppStore.setState(({ settings }) => ({ settings: { ...settings, uiLanguage: 'en' } }));
 
@@ -49,6 +50,17 @@ async function readSource(file: File, bytes: ArrayBuffer, id: string, progress: 
   return { id, name: file.name, pdf: file, pages: pdf.pageTexts ?? [] };
 }
 
+function DictionaryDefinitions({ result }: { result: DictionaryResult }) {
+  return <div className="dictionary-definitions">
+    <p className="overview-note">English dictionary · WordNet 3.1</p>
+    {result.entries.length ? <>
+      <h3>{result.word}</h3>
+      <ul>{result.entries.map(({ partOfSpeech, definition }, index) =>
+        <li key={index}><strong>{partOfSpeech}</strong> {definition}</li>)}</ul>
+    </> : <p>No dictionary entry for “{result.word}”.</p>}
+  </div>;
+}
+
 function App() {
   const [library, setLibrary] = useState<Awaited<ReturnType<typeof listDocuments>>>([]);
   const [active, setActive] = useState<DeskDocument>();
@@ -62,9 +74,15 @@ function App() {
   const [showPaste, setShowPaste] = useState(false);
   const [reportTitle, setReportTitle] = useState('');
   const [reportText, setReportText] = useState('');
+  const [editing, setEditing] = useState<{ index: number; answer: string }>();
+  const [dictionaryWord, setDictionaryWord] = useState('');
+  const [dictionaryResult, setDictionaryResult] = useState<DictionaryResult>();
+  const [dictionaryError, setDictionaryError] = useState('');
+  const [dictionaryBusy, setDictionaryBusy] = useState(false);
   const [shown, setShown] = useState<{ source: DeskSource | undefined; page: number; evidence?: DeskEvidence; bytes?: Uint8Array; jump: number }>();
   const pdfInput = useRef<HTMLInputElement>(null);
   const reportInput = useRef<HTMLInputElement>(null);
+  const dictionaryDialog = useRef<HTMLDialogElement>(null);
   const work = useRef(false);
   const request = useRef<string | null>(null);
   const sourceSelection = useRef(0);
@@ -77,8 +95,10 @@ function App() {
     setShowPaste(false);
     setReportTitle('');
     setReportText('');
+    setEditing(undefined);
     closeSource();
     if (document) localStorage.setItem(selectedKey, document.id);
+    else localStorage.removeItem(selectedKey);
   }
 
   async function checkAI() {
@@ -146,6 +166,50 @@ function App() {
     });
   }
 
+  async function removePdf(id: string, name: string) {
+    if (work.current || !window.confirm('Remove “' + name + '” and its saved chat, reports, and corrections from this library?')) return;
+    await run('Removing PDF…', async () => {
+      await removeDocument(id);
+      const remaining = library.filter((entry) => entry.id !== id);
+      setLibrary(remaining);
+      if (active?.id === id) {
+        choose(undefined);
+        if (remaining[0]) choose(await getDocument(remaining[0].id));
+      }
+    });
+  }
+
+  async function updateCorrection(question: string, answer: string | undefined) {
+    if (!active) return;
+    await run('Saving correction…', async () => {
+      const key = correctionKey(question);
+      const corrections = answer === undefined ? { ...active.corrections } : { ...active.corrections, [key]: answer };
+      if (answer === undefined) delete corrections[key];
+      const updated = { ...active, corrections };
+      await saveDocument(updated);
+      setActive(updated);
+      setEditing(undefined);
+    });
+  }
+
+  async function lookupDictionary(event: FormEvent) {
+    event.preventDefault();
+    const word = dictionaryWord.trim();
+    if (!word || dictionaryBusy) return;
+    setDictionaryBusy(true);
+    setDictionaryResult(undefined);
+    setDictionaryError('');
+    try {
+      const result = await window.offlineDesk.define(word);
+      if ('error' in result) setDictionaryError(result.error);
+      else setDictionaryResult(result);
+    } catch {
+      setDictionaryError('The offline dictionary could not be opened.');
+    } finally {
+      setDictionaryBusy(false);
+    }
+  }
+
   async function addReport(file: File) {
     if (!active) return;
     await run('Attaching report…', async () => {
@@ -208,14 +272,19 @@ function App() {
   async function ask(event: FormEvent) {
     event.preventDefault();
     const input = question.trim();
-    if (!active || !input || !status?.ready || work.current) return;
+    if (!active || !input || work.current) return;
+    const term = definitionTerm(input);
+    const correction = savedCorrection(active, input);
+    if (!status?.ready && !correction && !term) return;
     await run('Answering on this PC…', async () => {
       const id = crypto.randomUUID();
       request.current = id;
       setPending(input);
       try {
         const overview = isOverviewQuestion(input);
-        const evidence = overview ? selectOverviewEvidence(excerpts) : selectEvidence(input, excerpts);
+        const evidence = status?.ready && !correction
+          ? overview ? selectOverviewEvidence(excerpts) : selectEvidence(input, excerpts)
+          : [];
         let claims: DeskClaim[] | null = evidence.length ? null : [];
         for (let attempt = 0; claims === null && attempt < 2; attempt++) {
           const retry = attempt > 0;
@@ -226,7 +295,21 @@ function App() {
           claims = result.truncated ? null : extractClaims(result.text, evidence);
         }
         if (claims === null) throw new Error('The local model could not finish a complete answer. Try asking about a specific section.');
-        const updated = { ...active, turns: [...active.turns, { question: input, claims, overview }] };
+        if (!overview && claims.length) {
+          setProgress('Checking the answer against its sources…');
+          const result = await window.offlineDesk.answer(id, verificationPrompt(input, claims, evidence), 'verify');
+          if (request.current !== id) return;
+          if ('error' in result) throw new Error(result.error);
+          claims = result.truncated ? [] : verifiedClaims(result.text, claims);
+        }
+        let dictionary: DictionaryResult | undefined;
+        if (term && !claims.length && !correction) {
+          const result = await window.offlineDesk.define(term);
+          if (request.current !== id) return;
+          if ('error' in result) throw new Error(result.error);
+          dictionary = result;
+        }
+        const updated = { ...active, turns: [...active.turns, { question: input, claims, overview, dictionary }] };
         await saveDocument(updated);
         setActive(updated);
         setQuestion('');
@@ -239,17 +322,34 @@ function App() {
 
   const blankPages = active?.pages.filter((page) => !page.trim()).length ?? 0;
   const disabled = loadingLibrary || progress !== '';
+  const canAsk = !!question.trim() && (!!status?.ready || !!definitionTerm(question) || !!(active && savedCorrection(active, question)));
 
   return (
     <div className="desk">
       <header className="desk-top">
         <div className="brand"><span className="brand-mark" aria-hidden="true">P</span> Offline PDF Desk</div>
         <div className="engine">
+          <button className="outline dictionary-button" onClick={() => dictionaryDialog.current?.showModal()}>Dictionary</button>
           <span className={status?.ready ? 'engine-dot ready' : 'engine-dot'} aria-hidden="true" />
           <span role="status">{checking ? 'Checking local AI…' : status?.ready ? 'Local AI ready' : 'Setup required'}</span>
           {!checking && !status?.ready && <button className="text-button" onClick={() => void checkAI()}>Check again</button>}
         </div>
       </header>
+      <dialog ref={dictionaryDialog} aria-labelledby="dictionary-title" className="desk-dictionary">
+        <div className="dictionary-heading">
+          <h2 id="dictionary-title">English dictionary</h2>
+          <button className="outline" onClick={() => dictionaryDialog.current?.close()}>Close</button>
+        </div>
+        <form onSubmit={(event) => void lookupDictionary(event)}>
+          <label htmlFor="dictionary-word">Word or phrase</label>
+          <div className="compose">
+            <input id="dictionary-word" value={dictionaryWord} maxLength={100} onChange={(event) => setDictionaryWord(event.target.value)} />
+            <button className="primary" disabled={dictionaryBusy || !dictionaryWord.trim()}>Look up</button>
+          </div>
+        </form>
+        {dictionaryError && <p className="notice error" role="alert">{dictionaryError}</p>}
+        {dictionaryResult && <DictionaryDefinitions result={dictionaryResult} />}
+      </dialog>
       <div className={'desk-body' + (shown ? ' with-source' : '')}>
         <aside className="desk-library" aria-label="PDF library">
           <button className="primary import-button" onClick={() => pdfInput.current?.click()} disabled={disabled}>＋ Import PDF</button>
@@ -261,11 +361,13 @@ function App() {
           <h2>Your PDFs</h2>
           <ul className="library-items">
             {library.map((entry) => (
-              <li key={entry.id}>
+              <li className="library-row" key={entry.id}>
                 <button className="library-item" aria-current={entry.id === active?.id ? 'true' : undefined}
                   title={entry.name} onClick={() => void openDocument(entry.id)} disabled={disabled}>
                   <span className="file-indicator" aria-hidden="true">PDF</span><span>{entry.name}</span>
                 </button>
+                <button className="detach remove-pdf" title={'Remove ' + entry.name} aria-label={'Remove ' + entry.name}
+                  disabled={disabled} onClick={() => void removePdf(entry.id, entry.name)}>×</button>
               </li>
             ))}
           </ul>
@@ -312,10 +414,17 @@ function App() {
                 <h2>What would you like to know?</h2>
                 <p>Ask about this PDF. Open a citation to read the source page.</p>
               </div>}
-              {active.turns.map((turn, index) => <article key={index} className="turn">
+              {active.turns.map((turn, index) => {
+                const correction = savedCorrection(active, turn.question);
+                return <article key={index} className="turn">
                 <p className="question">{turn.question}</p>
                 <div className="answer">
-                  {!turn.claims.length && <p>{emptyEvidence}</p>}
+                  {correction ? <>
+                    <p className="overview-note">Your saved answer</p>
+                    <p>{correction}</p>
+                  </> : <>
+                  {!turn.claims.length && !turn.dictionary && <p>{emptyEvidence}</p>}
+                  {turn.dictionary && <DictionaryDefinitions result={turn.dictionary} />}
                   {turn.overview && turn.claims.length > 0 && <p className="overview-note">Overview based on passages across the PDF.</p>}
                   {turn.claims.map((claim, claimIndex) => <div className="claim" key={claimIndex}>
                     <p>{claim.text}</p>
@@ -325,8 +434,25 @@ function App() {
                         void showSource(source, citation.page ?? 1, citation);
                       }}>{citationLabel(citation)}</button>)}</div>
                   </div>)}
+                  </>}
+                  {editing?.index === index ? <form className="correction-form" onSubmit={(event) => {
+                    event.preventDefault();
+                    if (editing.answer.trim()) void updateCorrection(turn.question, editing.answer.trim());
+                  }}>
+                    <label htmlFor="desk-correction">Correct answer</label>
+                    <textarea id="desk-correction" rows={3} value={editing.answer} maxLength={4000}
+                      onChange={(event) => setEditing({ index, answer: event.target.value })} />
+                    <div className="attach-actions">
+                      <button className="primary" disabled={disabled || !editing.answer.trim()}>Save correction</button>
+                      <button type="button" className="text-button" onClick={() => setEditing(undefined)}>Cancel</button>
+                      {correction && <button type="button" className="text-button" disabled={disabled}
+                        onClick={() => void updateCorrection(turn.question, undefined)}>Forget correction</button>}
+                    </div>
+                  </form> : <button className="text-button correction-button" disabled={disabled}
+                    onClick={() => setEditing({ index, answer: correction ?? '' })}>{correction ? 'Edit correction' : 'Correct this answer'}</button>}
                 </div>
-              </article>)}
+              </article>;
+              })}
               {pending && <p className="question">{pending}</p>}
               <div ref={chatEnd} />
             </div>
@@ -347,7 +473,7 @@ function App() {
                     request.current = null;
                     void window.offlineDesk.abort(id);
                   }
-                }}>Stop</button> : <button className="primary" disabled={disabled || !question.trim() || !status?.ready}>Ask</button>}
+                }}>Stop</button> : <button className="primary" disabled={disabled || !canAsk}>Ask</button>}
               </div>
             </form>
           </> : <div className="start-panel">

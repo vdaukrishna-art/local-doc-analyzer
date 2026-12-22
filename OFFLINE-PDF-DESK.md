@@ -14,6 +14,10 @@ After setup, the app starts its own loopback-only Ollama process with cloud feat
 
 - Choose **Import PDF**, then ask about the selected PDF. Click a citation to see the exact source excerpt and open its PDF page.
 - Type **Summary** for a cited overview based on passages sampled across the PDF. Ask about a chapter, page, or topic to explore it in detail.
+- For document questions, the app searches the selected PDF and its attached reports, then checks draft claims against the question and the cited passages. Use PDF viewer page numbers when you want a specific page.
+- Use **Correct this answer** to save your own answer for that question on the selected PDF. The app reuses it when you ask the same question again. This works through local storage. Fine-tuning a model is a separate process.
+- Use **Dictionary** for offline English definitions from [Princeton WordNet](https://wordnet.princeton.edu/). A question such as **What does liquidity mean?** can also show a dictionary entry when document sources do not answer it.
+- Use the **×** next to a PDF to remove the app's imported copy and its saved chat, corrections, and attachments.
 - Use **Attach file** to link another PDF, a UTF-8 TXT file, or a Markdown file to the selected PDF. **Paste report** saves text you paste into the app. PDF reports have their own page citations. Text reports show the cited excerpt.
 - Answers can draw on the selected PDF and its reports. If you select a different PDF, its sources and conversation are loaded. Imported files, reports, and chats are stored locally under `%APPDATA%\Offline PDF Desk`.
 - PDF import supports files up to 100 MB and 500 pages. For PDFs without a text layer, the app uses local OCR. Mixed PDFs with unsearchable pages display a notice. Image-only figures in a text PDF may need a supporting report. Check cited excerpts before relying on the answer.

@@ -40,7 +40,8 @@ html, body { overflow: hidden; }
 .import-button { width: 100%; text-align: left; }
 .muted { color: var(--muted); margin: 0 5px; font-size: 13px; }
 .library-items, .report-list { display: grid; gap: 4px; }
-.library-item { display: flex; gap: 9px; align-items: center; width: 100%; padding: 8px; text-align: left; border-radius: 7px; }
+.library-row { display: flex; align-items: stretch; min-width: 0; }
+.library-item { display: flex; flex: 1; min-width: 0; gap: 9px; align-items: center; width: 100%; padding: 8px; text-align: left; border-radius: 7px; }
 .library-item span:last-child, .report-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .library-item:hover, .library-item[aria-current] { background: #dee9dd; }
 .library-item[aria-current] { box-shadow: inset 3px 0 var(--accent); }
@@ -50,6 +51,7 @@ html, body { overflow: hidden; }
 .report-list li { display: flex; align-items: stretch; border-radius: 6px; background: #e8ede4; }
 .report-name { flex: 1; min-width: 0; text-align: left; padding: 5px 8px; border-radius: 6px; }
 .detach { padding: 2px 9px; color: var(--muted); font-size: 18px; }
+.remove-pdf:hover:not(:disabled) { background: #fbebe6; color: #862f28; border-radius: 6px; }
 .attach-actions { flex-wrap: wrap; gap: 7px; margin-top: 10px; }
 .attach-actions .outline { padding: 5px 8px; }
 .text-button { color: var(--accent); padding: 5px; font-weight: 650; text-decoration-thickness: 1px; }
@@ -75,6 +77,22 @@ html, body { overflow: hidden; }
 .question { width: fit-content; margin-left: auto; background: #e6eee2; }
 .answer { background: #f3f4ee; border: 1px solid #e6e9df; margin-right: 16px; }
 .overview-note { color: var(--muted); font-size: 12px; margin-bottom: 9px; }
+.correction-button { margin-top: 8px; font-size: 12px; }
+.correction-form { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.correction-form textarea { display: block; margin-top: 5px; resize: vertical; }
+.dictionary-button { margin-right: 10px; }
+.desk-dictionary {
+  margin: auto; width: min(530px, calc(100% - 40px)); max-height: 78vh; overflow-y: auto;
+  border: 1px solid var(--line); border-radius: 11px; padding: 18px;
+  background: var(--paper); color: var(--ink); box-shadow: 0 14px 55px #182a2233;
+}
+.desk-dictionary::backdrop { background: #182a2255; }
+.dictionary-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.dictionary-heading h2, .dictionary-definitions h3 { font-size: 17px; font-weight: 700; }
+.dictionary-definitions { overflow-wrap: anywhere; }
+.desk-dictionary .dictionary-definitions { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+.dictionary-definitions li + li { margin-top: 7px; }
+.dictionary-definitions li strong { font-size: 12px; color: var(--accent); padding-right: 3px; }
 .claim + .claim { margin-top: 13px; }
 .citations { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 5px; white-space: normal; }
 .citation { background: #e5eee2; border: 1px solid #c9d8c9; color: var(--accent); font-size: 12px; font-weight: 650; padding: 3px 8px; border-radius: 7px; text-align: left; max-width: 100%; overflow-wrap: anywhere; }

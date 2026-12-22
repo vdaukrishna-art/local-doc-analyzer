@@ -42,7 +42,11 @@ async function start() {
       ipcMain.removeHandler('desk:answer');
       ipcMain.handle('desk:status', () => ({ ready: true, model: 'stub' }));
       let summaryAttempts = 0;
-      ipcMain.handle('desk:answer', (_event, _id, prompt) => {
+      ipcMain.handle('desk:answer', (_event, _id, prompt, mode) => {
+        if (mode === 'verify') {
+          const { question, claims } = JSON.parse(prompt);
+          return { text: JSON.stringify({ keep: question.includes('color') ? [] : claims.map(({ id }) => id) }) };
+        }
         const { question, excerpts } = JSON.parse(prompt.split('\n\n').at(-1));
         if (question === 'Summary' && ++summaryAttempts === 1) {
           return { text: '{"claims":[{"text":"Incomplete summary', truncated: true };
@@ -70,6 +74,14 @@ try {
     catch { return true; }
   });
   assert.ok(blocked);
+  await page.getByRole('button', { name: 'Dictionary', exact: true }).click();
+  const dictionary = page.getByRole('dialog', { name: 'English dictionary' });
+  await dictionary.getByLabel('Word or phrase').fill('liquidity');
+  await dictionary.getByRole('button', { name: 'Look up' }).click();
+  await dictionary.getByRole('heading', { name: 'liquidity', exact: true }).waitFor();
+  await dictionary.getByText(/WordNet 3.1/).waitFor();
+  assert.ok(await dictionary.locator('li').count() > 0);
+  await dictionary.getByRole('button', { name: 'Close', exact: true }).click();
 
   const pdfPicker = page.locator('input[accept=".pdf"]');
   await pdfPicker.setInputFiles({ name: 'District archive.pdf', mimeType: 'application/pdf', buffer: original });
@@ -83,6 +95,21 @@ try {
   await viewer.getByText(/district archive access code is CEDAR-704/i).waitFor();
   await viewer.locator('canvas').first().waitFor();
   await viewer.getByRole('button', { name: 'Close viewer', exact: true }).click();
+  const archiveQuestion = 'What is the district archive access code?';
+  const archiveTurn = page.locator('.turn').filter({ has: page.getByText(archiveQuestion, { exact: true }) });
+  await archiveTurn.getByRole('button', { name: 'Correct this answer' }).click();
+  await archiveTurn.getByLabel('Correct answer', { exact: true }).fill('The verified test correction is SPRUCE-998.');
+  await archiveTurn.getByRole('button', { name: 'Save correction' }).click();
+  await archiveTurn.getByText('Your saved answer', { exact: true }).waitFor();
+
+  if (!live) {
+    await page.getByLabel('Question about this PDF').fill('What color is the district archive?');
+    await page.getByRole('button', { name: 'Ask', exact: true }).click();
+    await waitForAnswer(page, /couldn.t find enough evidence/);
+  }
+  await page.getByLabel('Question about this PDF').fill('What does liquidity mean?');
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await waitForAnswer(page, /WordNet 3.1/);
 
   if (!live) {
     await page.getByLabel('Question about this PDF').fill('Summary');
@@ -115,7 +142,7 @@ try {
   await page.getByLabel('Question about this PDF').fill('What is the district archive access code?');
   await page.getByRole('button', { name: 'Ask', exact: true }).click();
   await waitForAnswer(page, /couldn.t find enough evidence/);
-  await page.getByRole('button', { name: /District archive.pdf/ }).click();
+  await page.getByRole('button', { name: 'District archive.pdf', exact: true }).click();
   await page.getByRole('heading', { name: 'District archive.pdf' }).waitFor();
   await app.close();
   app = await start();
@@ -123,7 +150,34 @@ try {
   await page.getByRole('heading', { name: 'District archive.pdf' }).waitFor();
   await page.getByRole('button', { name: 'AI review.pdf', exact: true }).waitFor();
   await page.getByText('What is the supporting report review code?').waitFor();
-  console.log('Passed: selected PDF scope, source pages, report attachment, and persistence across restart.');
+  await page.getByLabel('Question about this PDF').fill(archiveQuestion.toUpperCase());
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await page.locator('.turn').last().getByText(/SPRUCE-998/).waitFor();
+  assert.equal(await page.locator('.turn').last().getByRole('button', { name: /^PDF ·/ }).count(), 0);
+
+  await page.getByRole('button', { name: 'Observatory.pdf', exact: true }).click();
+  await page.getByRole('heading', { name: 'Observatory.pdf' }).waitFor();
+  page.once('dialog', (confirmation) => confirmation.accept());
+  await page.getByRole('button', { name: 'Remove Observatory.pdf', exact: true }).click();
+  await page.getByRole('button', { name: 'Observatory.pdf', exact: true }).waitFor({ state: 'hidden' });
+  await page.getByRole('heading', { name: 'District archive.pdf' }).waitFor();
+  assert.equal(await page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('offline-pdf-desk', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const request = db.transaction('documents').objectStore('documents').count();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  }), 1);
+  console.log('Passed: verified PDF answers, citations, report scope, dictionary, corrections across restart, and removal.');
   if (summaryPdf) {
     await page.locator('input[accept=".pdf"]').setInputFiles(summaryPdf);
     await page.getByLabel('Question about this PDF').waitFor({ timeout: 90_000 });

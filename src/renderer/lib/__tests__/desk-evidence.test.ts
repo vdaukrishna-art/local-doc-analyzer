@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractClaims, isOverviewQuestion, selectOverviewEvidence } from '../desk-evidence';
+import { definitionTerm, extractClaims, isOverviewQuestion, selectEvidence, selectOverviewEvidence, verifiedClaims } from '../desk-evidence';
 import type { DeskEvidence } from '../desk-library';
 
 function source(page: number, kind: DeskEvidence['kind'] = 'original'): DeskEvidence {
@@ -35,5 +35,26 @@ describe('structured local answers', () => {
     const evidence = [source(10), source(100)];
     expect(extractClaims('{"claims":[{"text":"A supported claim.","sources":[2,2]}]}', evidence))
       .toEqual([{ text: 'A supported claim.', sources: [evidence[1]] }]);
+  });
+});
+
+describe('question-specific evidence', () => {
+  it('does not fall back to unrelated pages or reports', () => {
+    const passages = [
+      { ...source(1), excerpt: 'The archive opens on Tuesdays.' },
+      { ...source(7), excerpt: 'Archive access codes are listed here.' },
+      { ...source(7, 'report'), excerpt: 'Archive access codes are in the report.' },
+    ];
+    expect(selectEvidence('What is an eclipse?', passages)).toEqual([]);
+    expect(selectEvidence('What are the archive access codes on page 7?', passages)).toEqual([passages[1]]);
+    expect(selectEvidence('What is on page 25?', passages)).toEqual([]);
+  });
+
+  it('recognizes requests for meaning and rejects unapproved claims', () => {
+    const claims = [{ text: 'First answer', sources: [source(1)] }, { text: 'Second answer', sources: [source(2)] }];
+    expect(definitionTerm('What does liquidity mean?')).toBe('liquidity');
+    expect(definitionTerm('What is the access code?')).toBeUndefined();
+    expect(verifiedClaims('{"keep":[2,3,"1"]}', claims)).toEqual([claims[1]]);
+    expect(verifiedClaims('{"keep":[', claims)).toEqual([]);
   });
 });
