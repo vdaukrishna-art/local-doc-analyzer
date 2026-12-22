@@ -49,6 +49,8 @@ async function launchEngine(): Promise<string> {
       OLLAMA_HOST: host + ':' + port,
       OLLAMA_MODELS: path.join(engineHome, 'models'),
       OLLAMA_NO_CLOUD: '1',
+      OLLAMA_DEBUG: '0',
+      OLLAMA_DEBUG_LOG_REQUESTS: 'false',
       HTTP_PROXY: '',
       HTTPS_PROXY: '',
       ALL_PROXY: '',
@@ -99,7 +101,13 @@ async function localRequest(url: string, route: string, signal?: AbortSignal, bo
       body: JSON.stringify(body),
     }),
   });
-  if (!response.ok) throw new Error('Local AI returned HTTP ' + response.status + '.');
+  if (!response.ok) {
+    const detail = await response.json().catch(() => null) as { error?: unknown } | null;
+    if (process.env.DOC_ANALYZER_USER_DATA && typeof detail?.error === 'string') {
+      console.error('Local AI error:', detail.error);
+    }
+    throw new Error('Local AI returned HTTP ' + response.status + '.');
+  }
   return response.json();
 }
 

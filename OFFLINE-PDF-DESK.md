@@ -28,5 +28,6 @@ npm run package:desk
 ```
 
 The installer is generated under `dist/offline-desk`. For a local run from source, use `npm run build:desk` followed by `npx electron .`.
+After packaging, double-click `Start Offline PDF Desk.cmd` in the project folder to open the unpacked Windows build.
 
 Run `node test/offline-desk-smoke.mjs --packaged` for a Windows UI smoke test with a deterministic local model stub. Add `--live` to run it against the installed Gemma model instead.

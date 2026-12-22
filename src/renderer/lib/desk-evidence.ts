@@ -72,6 +72,5 @@ export function extractClaims(text: string, evidence: DeskEvidence[]): DeskClaim
     const sources = [...new Set<number>(claim.sources)].map((id) => evidence[id - 1]!);
     claims.push({ text: claim.text.trim(), sources });
   }
-  if (answer.claims.length && !claims.length) throw new Error('Local AI returned no usable citations. Try rephrasing the question.');
   return claims;
 }

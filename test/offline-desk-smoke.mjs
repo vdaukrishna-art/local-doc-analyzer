@@ -10,6 +10,13 @@ const packaged = process.argv.includes('--packaged');
 const profile = await mkdtemp(join(tmpdir(), 'offline-desk-test-'));
 const wait = 250_000;
 
+async function waitForAnswer(page, text) {
+  const answer = page.locator('.answer').getByText(text);
+  const error = page.getByRole('alert');
+  await answer.or(error).first().waitFor({ timeout: wait });
+  if (await error.isVisible()) throw new Error(await error.innerText());
+}
+
 async function builtinPdf(lines) {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
@@ -63,13 +70,13 @@ try {
   await page.getByRole('heading', { name: 'District archive.pdf' }).waitFor();
   await page.getByLabel('Question about this PDF').fill('What is the district archive access code?');
   await page.getByRole('button', { name: 'Ask', exact: true }).click();
-  await page.locator('.answer').getByText(/CEDAR-704/).waitFor({ timeout: wait });
+  await waitForAnswer(page, /CEDAR-704/);
   await page.getByRole('button', { name: /^PDF · p\.\s*2$/ }).click();
   const viewer = page.getByRole('region', { name: 'Source viewer' });
   await viewer.getByText('Page 2 of 2', { exact: true }).first().waitFor();
   await viewer.getByText(/district archive access code is CEDAR-704/i).waitFor();
   await viewer.locator('canvas').first().waitFor();
-  await viewer.getByRole('button', { name: 'Close', exact: true }).click();
+  await viewer.getByRole('button', { name: 'Close viewer', exact: true }).click();
 
   await page.locator('input[accept=".pdf,.txt,.md"]').setInputFiles({ name: 'AI review.pdf', mimeType: 'application/pdf', buffer: report });
   await page.getByRole('button', { name: 'AI review.pdf', exact: true }).waitFor();
@@ -81,11 +88,11 @@ try {
 
   await page.getByLabel('Question about this PDF').fill('What is the supporting report review code?');
   await page.getByRole('button', { name: 'Ask', exact: true }).click();
-  await page.locator('.answer').getByText(/MAPLE-22/).waitFor({ timeout: wait });
+  await waitForAnswer(page, /MAPLE-22/);
   await page.getByRole('button', { name: /^Report · AI review\.pdf · p\.\s*2$/ }).click();
   await viewer.getByText('Page 2 of 2', { exact: true }).first().waitFor();
   await viewer.getByText(/supporting report review code is MAPLE-22/i).waitFor();
-  await viewer.getByRole('button', { name: 'Close', exact: true }).click();
+  await viewer.getByRole('button', { name: 'Close viewer', exact: true }).click();
 
   await pdfPicker.setInputFiles({ name: 'Observatory.pdf', mimeType: 'application/pdf', buffer: other });
   await page.getByRole('heading', { name: 'Observatory.pdf' }).waitFor();
@@ -93,7 +100,7 @@ try {
   assert.equal(await page.getByText('What is the district archive access code?').count(), 0);
   await page.getByLabel('Question about this PDF').fill('What is the district archive access code?');
   await page.getByRole('button', { name: 'Ask', exact: true }).click();
-  await page.getByText(/couldn.t find enough evidence/).waitFor({ timeout: wait });
+  await waitForAnswer(page, /couldn.t find enough evidence/);
   await page.getByRole('button', { name: /District archive.pdf/ }).click();
   await page.getByRole('heading', { name: 'District archive.pdf' }).waitFor();
   await app.close();

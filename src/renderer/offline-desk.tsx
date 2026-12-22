@@ -355,11 +355,13 @@ function App() {
           <div className="source-heading">
             <div><h2>{shown.source?.name ?? shown.evidence?.name}</h2>
               <p>{shown.evidence ? citationLabel(shown.evidence) : shown.source?.pdf ? PDF_FORMAT.label : 'Report'}</p></div>
-            <button className="outline" onClick={closeSource}>Close</button>
+            {!shown.bytes && <button className="outline" onClick={closeSource}>Close</button>}
           </div>
           {shown.evidence && <blockquote>{shown.evidence.excerpt}</blockquote>}
-          {shown.bytes && shown.source ? <PdfViewer pdfBytes={shown.bytes} targetPage={shown.page} assets={assets}
-            onClose={closeSource} jumpNonce={shown.jump} onPageChange={(page) => void showSource(shown.source, page)} />
+          {shown.bytes && shown.source ? <div className="desk-pdf-viewer">
+            <PdfViewer pdfBytes={shown.bytes} targetPage={shown.page} assets={assets}
+              onClose={closeSource} jumpNonce={shown.jump} onPageChange={(page) => void showSource(shown.source, page)} />
+          </div>
             : shown.source && <pre className="report-text">{shown.source.pages.join('\n\n')}</pre>}
           {!shown.source && <p className="notice">This report was removed from the PDF.</p>}
         </section>}
