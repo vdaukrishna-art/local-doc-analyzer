@@ -1,0 +1,19 @@
+{
+  "appId": "com.offlinepdfdesk.windows",
+  "productName": "Offline PDF Desk",
+  "artifactName": "Offline-PDF-Desk-Setup.${ext}",
+  "directories": { "output": "dist/offline-desk" },
+  "extraMetadata": { "name": "offline-pdf-desk", "description": "Local PDF questions with page citations" },
+  "files": ["out/**/*", "!**/*.map", "!node_modules/**/*"],
+  "extraResources": [
+    { "from": "LICENSE", "to": "LICENSE-Local-Doc-Analyzer.txt" },
+    { "from": "scripts/Setup-Local-AI.ps1", "to": "Setup-Local-AI.ps1" }
+  ],
+  "asarUnpack": ["out/renderer/cmaps/**", "out/renderer/standard_fonts/**", "out/renderer/wasm/**"],
+  "win": { "target": ["nsis"], "icon": "resources/icon.png", "signExecutable": false },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true
+  }
+}

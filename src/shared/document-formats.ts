@@ -18,8 +18,10 @@ export interface DocumentFormat {
   container: 'zip' | 'pdf' | 'cfb';
 }
 
+export const PDF_FORMAT = { id: 'pdf', ext: '.pdf', label: 'PDF', container: 'pdf' } as const satisfies DocumentFormat;
+
 export const SUPPORTED_FORMATS: readonly DocumentFormat[] = [
-  { id: 'pdf', ext: '.pdf', label: 'PDF', container: 'pdf' },
+  PDF_FORMAT,
   { id: 'docx', ext: '.docx', label: 'Word', container: 'zip' },
   { id: 'pptx', ext: '.pptx', label: 'PowerPoint', container: 'zip' },
   { id: 'hwpx', ext: '.hwpx', label: 'HWPX', container: 'zip' },

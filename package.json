@@ -13,6 +13,8 @@
     "build": "electron-vite build && node scripts/postbuild.mjs",
     "preview": "electron-vite preview",
     "package": "npm run build && electron-builder --publish never",
+    "build:desk": "electron-vite build --config electron.offline.config.ts && node scripts/offline-pdf-assets.mjs",
+    "package:desk": "npm run build:desk && electron-builder --config electron.offline-builder.json --win --x64 --publish never",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",

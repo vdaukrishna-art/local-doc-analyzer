@@ -1,5 +1,7 @@
 🌐 [한국어](README.ko.md) | **English**
 
+This fork adds [Offline PDF Desk](OFFLINE-PDF-DESK.md), a Windows app for asking about a selected PDF and attaching supporting AI reports. Follow that guide to build and set up its local model.
+
 <div align="center">
 
 <img src="resources/icon.png" width="88" alt="">

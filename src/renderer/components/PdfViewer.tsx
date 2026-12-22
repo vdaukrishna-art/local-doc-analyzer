@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy, PDFDocumentLoadingTask } from 'pdfjs-dist';
 import { useAppStore } from '../lib/store';
 import { useT } from '../lib/i18n';
-import { loadPdfjs, isReReadablePath } from '../lib/pdf-parser';
+import { loadPdfjs, isReReadablePath, type PdfAssetPaths } from '../lib/pdf-parser';
 import { closeCitationPanel } from '../lib/close-citation-panel';
 import { extractOutline, type OutlineNode } from '../lib/pdf-outline';
 import {
@@ -45,6 +45,7 @@ const JUMP_HOLD_RELEASE_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown
 // 워커/문서를 함께 끊으려면 loadingTask 참조도 함께 보관해야 한다.
 let cachedDoc: {
   bytes: Uint8Array;
+  assets?: PdfAssetPaths;
   doc: PDFDocumentProxy;
   loadingTask: PDFDocumentLoadingTask;
 } | null = null;
@@ -84,6 +85,8 @@ interface PdfViewerProps {
    * 가 재발화해 재스크롤된다. (목차에서 현재 대상 페이지 항목 클릭 no-op 방지)
    */
   jumpNonce?: number;
+  onPageChange?: (page: number) => void;
+  assets?: PdfAssetPaths;
   /** 패널 닫기 */
   onClose: () => void;
 }
@@ -102,7 +105,7 @@ const EVICT_ROOT_MARGIN = '200% 0px';
  * 패널 너비 기반 동적 scale 계산으로 자동 fit.
  * targetPage 변경 시 해당 페이지로 scrollIntoView.
  */
-export function PdfViewer({ pdfBytes, targetPage, jumpNonce = 0, onClose }: PdfViewerProps) {
+export function PdfViewer({ pdfBytes, targetPage, jumpNonce = 0, onClose, onPageChange, assets }: PdfViewerProps) {
   const t = useT();
   // t 는 UI 언어 변경 시 새 참조가 되어 effect 의존성에 두면 고비용 pdfjs 재렌더를 유발한다.
   // 렌더 효과에서는 ref 로만 참조해 언어 변경이 재렌더를 트리거하지 않도록 한다.
@@ -134,6 +137,10 @@ export function PdfViewer({ pdfBytes, targetPage, jumpNonce = 0, onClose }: PdfV
   // 목차 항목 클릭 → citationTarget 갱신(인용 점프와 동일 경로). PdfViewerPanel 이
   // targetPage 를 다시 내려 effect 3 의 폴링 스크롤이 발화한다.
   const handleOutlineJump = (page: number) => {
+    if (onPageChange) {
+      onPageChange(page);
+      return;
+    }
     useAppStore.getState().setCitationTarget({ page });
   };
   // 마지막으로 렌더된 width — 미세한 변동(스크롤바 등)에 반복 재렌더 방지
@@ -182,7 +189,7 @@ export function PdfViewer({ pdfBytes, targetPage, jumpNonce = 0, onClose }: PdfV
     renderedPagesRef.current.clear();
     lastRenderedWidthRef.current = 0;
     // 캐시 히트 — 동일 pdfBytes 참조면 재파싱 없이 즉시 재사용
-    const isCacheHit = cachedDoc != null && cachedDoc.bytes === pdfBytes;
+    const isCacheHit = cachedDoc != null && cachedDoc.bytes === pdfBytes && cachedDoc.assets === assets;
     // 문서 전환 시에만 목차/사이드바 상태 초기화. 동일 bytes 캐시 히트(같은 문서 재진입)에서는
     // 사용자가 열어둔 목차 사이드바를 보존한다. (L-ux: 매 재마운트마다 강제 닫힘 방지)
     if (!isCacheHit) {
@@ -217,14 +224,14 @@ export function PdfViewer({ pdfBytes, targetPage, jumpNonce = 0, onClose }: PdfV
         const copy = pdfBytes.slice();
         const pdfjs = await loadPdfjs();
         if (cancelled) return; // 동적 로드 중 언마운트 — getDocument 진입 전 조기 종료
-        loadingTask = pdfjs.getDocument({ data: copy });
+        loadingTask = pdfjs.getDocument({ data: copy, ...assets });
         const doc = await loadingTask.promise;
         if (cancelled) {
           // 파싱 중 언마운트 — 캐시하지 않고 파기 (pdfjs 6.x: loadingTask 로 파기)
           try { await loadingTask.destroy(); } catch { /* ignore */ }
           return;
         }
-        cachedDoc = { bytes: pdfBytes, doc, loadingTask };
+        cachedDoc = { bytes: pdfBytes, assets, doc, loadingTask };
         pdfDocRef.current = doc;
         setTotalPages(doc.numPages);
         setLoadState('loaded');
@@ -245,7 +252,7 @@ export function PdfViewer({ pdfBytes, targetPage, jumpNonce = 0, onClose }: PdfV
       // 파싱 성공 후 언마운트 — 캐시된 doc 는 유지, ref 만 해제
       pdfDocRef.current = null;
     };
-  }, [pdfBytes]);
+  }, [pdfBytes, assets]);
 
   // 2a. ResizeObserver — 컨테이너 너비가 변하면 renderVersion 증가 → 재렌더 트리거
   //     debounce 200ms 로 드래그 중 과도한 재렌더 방지

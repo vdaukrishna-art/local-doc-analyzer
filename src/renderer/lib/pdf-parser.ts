@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
+import type { DocumentInitParameters } from 'pdfjs-dist/types/src/display/api';
 import type { PdfDocument, Chapter, PageImage, UnitKind } from '../types';
 import { formatUnitCount, formatUnitName } from './citation';
 import { useAppStore } from './store';
@@ -45,8 +46,12 @@ export function isReReadablePath(filePath: string): boolean {
   return /[\\/]/.test(filePath);
 }
 
+export type PdfAssetPaths = Pick<DocumentInitParameters, 'cMapUrl' | 'cMapPacked' | 'standardFontDataUrl' | 'wasmUrl'>;
+
 export interface ParsePdfOptions {
   enableOcrFallback?: boolean;
+  minimumTextChars?: number;
+  assets?: PdfAssetPaths;
   onOcrProgress?: (current: number, total: number) => void;
   /**
    * 페이지 이미지 추출 여부(기본 true). false 면 페이지당 getOperatorList(pdfjs 최고비용 호출)
@@ -380,6 +385,7 @@ export async function parsePdf(
   options?: ParsePdfOptions,
 ): Promise<PdfDocument> {
   const signal = options?.signal;
+  const minimumTextChars = options?.minimumTextChars ?? 50;
   // 하위호환: 미지정이면 종전대로 추출(true).
   const extractImages = options?.extractImages !== false;
   throwIfAborted(signal);
@@ -391,6 +397,7 @@ export async function parsePdf(
     data,
     cMapUrl: './cmaps/',
     cMapPacked: true,
+    ...options?.assets,
   });
   // QA13(C-MED): loadingTask.promise 가 reject(암호화·손상 PDF)하면 아래 try/finally 진입 전에
   // throw 되어 loadingTask.destroy() 가 호출되지 않아 pdfjs 워커 스레드/문서가 세션 내내 누수됐다
@@ -526,7 +533,7 @@ export async function parsePdf(
     const extractedText = pages.join('\n\n');
 
     // 공백 제거 후 실제 텍스트 길이로 OCR 진입 판정 (watermark 등 공백 패딩 우회 방지)
-    if (extractedText.replace(/\s+/g, '').length < 50) {
+    if (extractedText.replace(/\s+/g, '').length < minimumTextChars) {
       if (!options?.enableOcrFallback) {
         throw Object.assign(new Error(t('uploader.noText')), {
           code: 'PDF_NO_TEXT',
@@ -548,7 +555,7 @@ export async function parsePdf(
         { consecutiveBlankBatches: 0, processedPages, blankPages },
         'final',
       );
-      if (ocrVerdict !== null || ocrText.trim().length < 50) {
+      if (ocrVerdict !== null || ocrText.trim().length < minimumTextChars) {
         throw Object.assign(new Error(t('uploader.ocrFail')), {
           code: 'OCR_FAIL',
         });
