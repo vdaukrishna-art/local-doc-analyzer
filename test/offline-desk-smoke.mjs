@@ -7,6 +7,8 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 
 const live = process.argv.includes('--live');
 const packaged = process.argv.includes('--packaged');
+const summaryArg = process.argv.indexOf('--summary-pdf');
+const summaryPdf = summaryArg >= 0 ? resolve(process.argv[summaryArg + 1]) : null;
 const profile = await mkdtemp(join(tmpdir(), 'offline-desk-test-'));
 const wait = 250_000;
 
@@ -39,8 +41,12 @@ async function start() {
       ipcMain.removeHandler('desk:status');
       ipcMain.removeHandler('desk:answer');
       ipcMain.handle('desk:status', () => ({ ready: true, model: 'stub' }));
+      let summaryAttempts = 0;
       ipcMain.handle('desk:answer', (_event, _id, prompt) => {
         const { question, excerpts } = JSON.parse(prompt.split('\n\n').at(-1));
+        if (question === 'Summary' && ++summaryAttempts === 1) {
+          return { text: '{"claims":[{"text":"Incomplete summary', truncated: true };
+        }
         const code = question.includes('report') ? 'MAPLE-22' : 'CEDAR-704';
         const source = excerpts.find(({ excerpt }) => excerpt.includes(code));
         return { text: JSON.stringify({ claims: source ? [{ text: code, sources: [source.id] }] : [] }) };
@@ -78,6 +84,14 @@ try {
   await viewer.locator('canvas').first().waitFor();
   await viewer.getByRole('button', { name: 'Close viewer', exact: true }).click();
 
+  if (!live) {
+    await page.getByLabel('Question about this PDF').fill('Summary');
+    await page.getByRole('button', { name: 'Ask', exact: true }).click();
+    await page.getByText('Overview based on passages across the PDF.').waitFor();
+    await page.locator('.turn').filter({ has: page.getByText('Summary', { exact: true }) })
+      .getByRole('button', { name: /^PDF · p\.\s*2$/ }).waitFor();
+  }
+
   await page.locator('input[accept=".pdf,.txt,.md"]').setInputFiles({ name: 'AI review.pdf', mimeType: 'application/pdf', buffer: report });
   await page.getByRole('button', { name: 'AI review.pdf', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Paste report' }).click();
@@ -110,6 +124,21 @@ try {
   await page.getByRole('button', { name: 'AI review.pdf', exact: true }).waitFor();
   await page.getByText('What is the supporting report review code?').waitFor();
   console.log('Passed: selected PDF scope, source pages, report attachment, and persistence across restart.');
+  if (summaryPdf) {
+    await page.locator('input[accept=".pdf"]').setInputFiles(summaryPdf);
+    await page.getByLabel('Question about this PDF').waitFor({ timeout: 90_000 });
+    await page.getByRole('heading', { name: summaryPdf.split(/[\\/]/).at(-1), exact: true }).waitFor({ timeout: 90_000 });
+    await page.getByLabel('Question about this PDF').fill('Summary');
+    await page.getByRole('button', { name: 'Ask', exact: true }).click();
+    await waitForAnswer(page, 'Overview based on passages across the PDF.');
+    const summary = page.locator('.turn').filter({ has: page.getByText('Summary', { exact: true }) });
+    const citations = summary.getByRole('button', { name: /^PDF · p\.\s*\d+/ });
+    const citedPages = (await citations.allTextContents()).map((label) => Number(label.match(/\d+$/)?.[0]));
+    assert.ok(citedPages.some((number) => number > 1));
+    await citations.first().click();
+    await page.getByRole('region', { name: 'Source viewer', exact: true }).locator('canvas').first().waitFor();
+    console.log('Passed: real PDF summary and page citations.');
+  }
 } finally {
   await app?.close();
   await rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });

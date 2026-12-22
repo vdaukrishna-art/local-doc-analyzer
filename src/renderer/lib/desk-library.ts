@@ -21,6 +21,7 @@ export interface DeskClaim {
 export interface DeskTurn {
   question: string;
   claims: DeskClaim[];
+  overview?: boolean;
 }
 
 export interface DeskDocument extends DeskSource {

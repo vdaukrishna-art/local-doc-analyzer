@@ -23,6 +23,6 @@ export type DeskStatus = { ready: true; model: string } | { ready: false; error:
 
 export interface OfflineDeskAPI {
   status(): Promise<DeskStatus>;
-  answer(requestId: string, prompt: string): Promise<{ text: string } | { error: string }>;
+  answer(requestId: string, prompt: string): Promise<{ text: string; truncated?: boolean } | { error: string }>;
   abort(requestId: string): Promise<void>;
 }

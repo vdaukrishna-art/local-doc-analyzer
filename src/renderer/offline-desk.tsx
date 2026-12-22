@@ -9,10 +9,10 @@ import { PdfViewer } from './components/PdfViewer';
 import { formatUnitLabel } from './lib/citation';
 import { parsePdf } from './lib/pdf-parser';
 import { useAppStore } from './lib/store';
-import { evidencePrompt, extractClaims, selectEvidence, sourceExcerpts } from './lib/desk-evidence';
+import { evidencePrompt, extractClaims, isOverviewQuestion, selectEvidence, selectOverviewEvidence, sourceExcerpts } from './lib/desk-evidence';
 import {
   getDocument, listDocuments, saveDocument, sourceId,
-  type DeskDocument, type DeskEvidence, type DeskSource,
+  type DeskClaim, type DeskDocument, type DeskEvidence, type DeskSource,
 } from './lib/desk-library';
 
 declare global {
@@ -214,14 +214,19 @@ function App() {
       request.current = id;
       setPending(input);
       try {
-        const evidence = selectEvidence(input, excerpts);
-        const result = evidence.length
-          ? await window.offlineDesk.answer(id, evidencePrompt(input, evidence))
-          : { text: '{"claims":[]}' };
-        if (request.current !== id) return;
-        if ('error' in result) throw new Error(result.error);
-        const claims = extractClaims(result.text, evidence);
-        const updated = { ...active, turns: [...active.turns, { question: input, claims }] };
+        const overview = isOverviewQuestion(input);
+        const evidence = overview ? selectOverviewEvidence(excerpts) : selectEvidence(input, excerpts);
+        let claims: DeskClaim[] | null = evidence.length ? null : [];
+        for (let attempt = 0; claims === null && attempt < 2; attempt++) {
+          const retry = attempt > 0;
+          if (retry) setProgress('Preparing a shorter answer…');
+          const result = await window.offlineDesk.answer(id, evidencePrompt(input, evidence, { overview, retry }));
+          if (request.current !== id) return;
+          if ('error' in result) throw new Error(result.error);
+          claims = result.truncated ? null : extractClaims(result.text, evidence);
+        }
+        if (claims === null) throw new Error('The local model could not finish a complete answer. Try asking about a specific section.');
+        const updated = { ...active, turns: [...active.turns, { question: input, claims, overview }] };
         await saveDocument(updated);
         setActive(updated);
         setQuestion('');
@@ -311,6 +316,7 @@ function App() {
                 <p className="question">{turn.question}</p>
                 <div className="answer">
                   {!turn.claims.length && <p>{emptyEvidence}</p>}
+                  {turn.overview && turn.claims.length > 0 && <p className="overview-note">Overview based on passages across the PDF.</p>}
                   {turn.claims.map((claim, claimIndex) => <div className="claim" key={claimIndex}>
                     <p>{claim.text}</p>
                     <div className="citations">{claim.sources.map((citation, citeIndex) => <button

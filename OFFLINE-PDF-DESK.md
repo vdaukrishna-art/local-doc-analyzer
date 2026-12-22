@@ -13,6 +13,7 @@ After setup, the app starts its own loopback-only Ollama process with cloud feat
 ## Ask about a PDF
 
 - Choose **Import PDF**, then ask about the selected PDF. Click a citation to see the exact source excerpt and open its PDF page.
+- Type **Summary** for a cited overview based on passages sampled across the PDF. Ask about a chapter, page, or topic to explore it in detail.
 - Use **Attach file** to link another PDF, a UTF-8 TXT file, or a Markdown file to the selected PDF. **Paste report** saves text you paste into the app. PDF reports have their own page citations. Text reports show the cited excerpt.
 - Answers can draw on the selected PDF and its reports. If you select a different PDF, its sources and conversation are loaded. Imported files, reports, and chats are stored locally under `%APPDATA%\Offline PDF Desk`.
 - PDF import supports files up to 100 MB and 500 pages. For PDFs without a text layer, the app uses local OCR. Mixed PDFs with unsearchable pages display a notice. Image-only figures in a text PDF may need a supporting report. Check cited excerpts before relying on the answer.

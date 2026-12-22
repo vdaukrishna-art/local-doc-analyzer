@@ -74,6 +74,7 @@ html, body { overflow: hidden; }
 .question, .answer { padding: 12px 15px; border-radius: 9px; max-width: 750px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .question { width: fit-content; margin-left: auto; background: #e6eee2; }
 .answer { background: #f3f4ee; border: 1px solid #e6e9df; margin-right: 16px; }
+.overview-note { color: var(--muted); font-size: 12px; margin-bottom: 9px; }
 .claim + .claim { margin-top: 13px; }
 .citations { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 5px; white-space: normal; }
 .citation { background: #e5eee2; border: 1px solid #c9d8c9; color: var(--accent); font-size: 12px; font-weight: 650; padding: 3px 8px; border-radius: 7px; text-align: left; max-width: 100%; overflow-wrap: anywhere; }

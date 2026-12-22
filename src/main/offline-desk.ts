@@ -149,10 +149,12 @@ ipcMain.handle('desk:answer', async (_event, requestId: unknown, prompt: unknown
       format: deskAnswerFormat,
       think: false,
       stream: false,
-      options: { temperature: 0, num_ctx: 8192, num_predict: 900 },
-    }) as { message?: { content?: unknown } };
-    if (typeof result.message?.content !== 'string') return { error: 'Local AI returned an empty answer. Try again.' };
-    return { text: result.message.content };
+      options: { temperature: 0, num_ctx: 8192, num_predict: 1300 },
+    }) as { message?: { content?: unknown }; done_reason?: string };
+    return {
+      text: typeof result.message?.content === 'string' ? result.message.content : '',
+      truncated: result.done_reason === 'length',
+    };
   } catch {
     return { error: controller.signal.aborted
       ? 'Question stopped.'

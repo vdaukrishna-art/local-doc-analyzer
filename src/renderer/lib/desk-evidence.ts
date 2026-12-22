@@ -50,10 +50,43 @@ export function selectEvidence(question: string, passages: DeskEvidence[]): Desk
   return [...reserved].map(({ passage }) => passage);
 }
 
-export function evidencePrompt(question: string, evidence: DeskEvidence[]): string {
+export function isOverviewQuestion(question: string): boolean {
+  const normalized = question.toLowerCase().trim().replace(/[.?!]+$/, '').replace(/\s+/g, ' ')
+    .replace(/^(?:(?:can|could) you )/, '').replace(/^please /, '')
+    .replace(/^(?:give me|write|provide) (?:a |an )?/, '');
+  return /^(?:(?:brief|short|full) )?(?:summary|overview|summari[sz]e)(?: (?:of |for )?(?:this |the )?(?:whole |entire )?(?:pdf|document|file))?$/.test(normalized);
+}
+
+export function selectOverviewEvidence(passages: DeskEvidence[]): DeskEvidence[] {
+  const originals = passages.filter(({ kind }) => kind === 'original');
+  const limit = 14;
+  if (originals.length <= limit) return originals;
+
+  const firstOnPage = new Map<number | null, DeskEvidence>();
+  for (const passage of originals) {
+    if (!firstOnPage.has(passage.page)) firstOnPage.set(passage.page, passage);
+  }
+  const pages = [...firstOnPage.values()];
+  const pool = pages.length >= limit ? pages : originals;
+  return Array.from({ length: limit }, (_, index) => {
+    const passage = pool[Math.round(index * (pool.length - 1) / (limit - 1))]!;
+    return { ...passage, excerpt: chunkTextWithOverlap(passage.excerpt, 230, 0)[0] ?? passage.excerpt };
+  });
+}
+
+export function evidencePrompt(
+  question: string,
+  evidence: DeskEvidence[],
+  options?: { overview?: boolean; retry?: boolean },
+): string {
   return [
-    'Answer the question with brief claims. Each claim must cite the numeric ID of every excerpt it relies on.',
-    'Prefer the original PDF. Reports are supporting material. If a report differs from the PDF, describe the disagreement and cite both sources.',
+    options?.overview
+      ? 'Summarize the main topics in these sampled passages from the PDF. Cover material from the beginning, middle, and end. Group related details and omit repetitive worked examples.'
+      : 'Answer the question. Prefer the original PDF. Reports are supporting material. If a report differs from the PDF, describe the disagreement and cite both sources.',
+    options?.retry
+      ? 'Return at most 4 claims, one sentence each and at most 25 words per claim.'
+      : 'Return at most 6 claims, at most 40 words per claim.',
+    'Cite each claim using the numeric IDs of the supporting excerpts. Finish the JSON object.',
     'Use the language of the question. Return an empty claims array when the supplied excerpts do not contain an answer.',
     JSON.stringify({ question, excerpts: evidence.map(({ kind, page, excerpt }, index) => ({
       id: index + 1, kind, page, excerpt,
@@ -61,9 +94,14 @@ export function evidencePrompt(question: string, evidence: DeskEvidence[]): stri
   ].join('\n\n');
 }
 
-export function extractClaims(text: string, evidence: DeskEvidence[]): DeskClaim[] {
-  const answer = JSON.parse(text) as { claims?: unknown[] } | null;
-  if (!Array.isArray(answer?.claims)) throw new Error('Local AI returned an unreadable answer. Try again.');
+export function extractClaims(text: string, evidence: DeskEvidence[]): DeskClaim[] | null {
+  let answer: { claims?: unknown[] } | null;
+  try {
+    answer = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(answer?.claims)) return null;
   const claims: DeskClaim[] = [];
   for (const item of answer.claims.slice(0, 20)) {
     const claim = item as { text?: unknown; sources?: unknown } | null;
